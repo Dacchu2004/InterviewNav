@@ -1,11 +1,19 @@
-"""
-Quick test script to verify JWT_SECRET_KEY is being read correctly
-Run this: python test_jwt.py
-"""
-from app import app
+"""Optional JWT diagnostic. Run directly to verify signing and expiration."""
 
-with app.app_context():
-    print("JWT_SECRET_KEY from config:", app.config.get('JWT_SECRET_KEY'))
-    print("SECRET_KEY from config:", app.config.get('SECRET_KEY'))
-    print("\nIf JWT_SECRET_KEY shows the default value, your .env file isn't being loaded correctly!")
+from flask_jwt_extended import create_access_token, decode_token
 
+
+def main():
+    from app import app
+
+    with app.app_context():
+        token = decode_token(create_access_token(identity='diagnostic'))
+        if token.get('sub') != 'diagnostic' or token.get('exp', 0) <= token.get('iat', 0):
+            print('JWT identity or expiration check failed.')
+            return 1
+    print('JWT signing and expiration check passed.')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

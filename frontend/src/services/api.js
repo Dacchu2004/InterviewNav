@@ -2,55 +2,44 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+// Port 5262 was reserved for the local, mocked walkthrough.
+export const walkthroughFixture = import.meta.env.VITE_INTERVIEW_FIXTURE === '1' ||
+  (import.meta.env.DEV && API_URL === 'http://127.0.0.1:5262');
+export const practiceScoreLabel = walkthroughFixture ? 'Mock practice score' : 'AI practice score';
+const api = axios.create({ baseURL: API_URL, timeout: 120000 });
 
-const api = axios.create({
-  baseURL: API_URL,
+export function getApiMessage(error, fallback) {
+  if (error.code === 'ECONNABORTED') {
+    return 'This is taking longer than expected. Please try again.';
+  }
+  if (!error.response) {
+    return 'The interview service could not be reached. Check your connection and try again.';
+  }
+  return error.response.data?.error || fallback;
+}
+
+api.interceptors.request.use((config) => {
+  if (!['/api/login', '/api/register'].includes(config.url)) {
+    const token = localStorage.getItem('token');
+    if (token) config.headers.Authorization = 'Bearer ' + token;
+  }
+  return config;
 });
 
-// Add token to requests and set Content-Type only for JSON
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    // Only set Content-Type for JSON requests (not for multipart/form-data)
-    if (!config.headers['Content-Type'] && !(config.data instanceof FormData)) {
-      config.headers['Content-Type'] = 'application/json';
-    }
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
+api.interceptors.response.use((response) => response, (error) => {
+  const isAuthForm = ['/api/login', '/api/register'].includes(error.config?.url);
+  const token = localStorage.getItem('token');
+  if (!isAuthForm && token && error.config?.headers?.Authorization === 'Bearer ' + token
+      && [401, 422].includes(error.response?.status)) {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    const next = window.location.pathname + window.location.search;
+    sessionStorage.setItem('signInNext', next);
+    toast.error('Sign in again to continue.');
+    window.location.assign('/login');
   }
-);
-
-// Handle token expiration and errors
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    const errorMessage = error.response?.data?.error || 'An unexpected error occurred';
-    
-    if (error.response?.status === 401 || error.response?.status === 422) {
-      // 401 = Unauthorized, 422 = Unprocessable Entity (JWT errors)
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-      
-      toast.error('Session expired. Please login again.');
-      
-      // Only redirect if not already on login/signup page
-      if (!window.location.pathname.includes('/login') && !window.location.pathname.includes('/signup')) {
-        setTimeout(() => {
-            window.location.href = '/login';
-        }, 1500); // Small delay to let user see the toast
-      }
-    } else {
-        // Show toast for other errors too (optional, but good for UX)
-         toast.error(errorMessage);
-    }
-    return Promise.reject(error);
-  }
-);
+  return Promise.reject(error);
+});
 
 export default api;
 

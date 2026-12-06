@@ -1,195 +1,150 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { getApiMessage } from '../services/api';
 import { interviewService } from '../services/interviewService';
+import { prepareQuestionVoice, prepareUpcomingQuestion, warmQuestionVoice } from '../utils/useQuestionVoice';
+import { prepareDictation } from '../utils/useDictation';
 
-const UploadCV = () => {
+const MAX_CV_SIZE = 10 * 1024 * 1024;
+
+export default function UploadCV() {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState({
-    cv_file: null,
-    company_name: '',
-    job_role: '',
-    job_description: '',
-    interview_level: 'Beginner',
-  });
-  const [loading, setLoading] = useState(false);
+  const requestId = useRef(null);
+  const requestInProgress = useRef(false);
+  const resumeInput = useRef(null);
+  const validation = useRef(null);
+  const [resumeStatus, setResumeStatus] = useState('idle');
   const [error, setError] = useState('');
+  const [resumeError, setResumeError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const handleChange = (e) => {
-    if (e.target.name === 'cv_file') {
-      setFormData({
-        ...formData,
-        cv_file: e.target.files[0],
-      });
-    } else {
-      setFormData({
-        ...formData,
-        [e.target.name]: e.target.value,
-      });
-    }
-    setError('');
-  };
+  useEffect(() => {
+    void prepareDictation().catch(() => {});
+    void prepareQuestionVoice().catch(() => {});
+    return () => validation.current?.abort();
+  }, []);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
+  function rejectResume(message) {
+    setResumeStatus('invalid');
+    setResumeError(message);
+    toast.error(message, { id: 'resume-validation' });
+  }
 
-    if (!formData.cv_file) {
-      setError('Please select a CV file');
+  async function checkResume(event) {
+    const file = event.target.files[0];
+    validation.current?.abort();
+    toast.dismiss('resume-validation');
+    setResumeError('');
+    if (!file) {
+      setResumeStatus('idle');
       return;
     }
+    if (!/\.(pdf|docx)$/i.test(file.name)) return rejectResume('Choose a PDF or DOCX résumé.');
+    if (file.size > MAX_CV_SIZE) return rejectResume('Choose a résumé up to 10 MB.');
 
-    setLoading(true);
-
+    const controller = new AbortController();
+    validation.current = controller;
+    setResumeStatus('checking');
     try {
-      const uploadFormData = new FormData();
-      uploadFormData.append('cv_file', formData.cv_file);
-      uploadFormData.append('company_name', formData.company_name);
-      uploadFormData.append('job_role', formData.job_role);
-      uploadFormData.append('job_description', formData.job_description);
-      uploadFormData.append('interview_level', formData.interview_level);
-
-      const response = await interviewService.uploadCV(uploadFormData);
-      
-      // Store session ID and questions in sessionStorage
-      sessionStorage.setItem('sessionId', response.session_id);
-      sessionStorage.setItem('questions', JSON.stringify(response.questions));
-      sessionStorage.setItem('currentQuestion', '0');
-      sessionStorage.setItem('responses', JSON.stringify([]));
-
-      navigate('/interview');
+      await interviewService.validateResume(file, controller.signal);
+      if (!controller.signal.aborted) {
+        setResumeStatus('valid');
+      }
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to upload CV. Please try again.');
-    } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) rejectResume(getApiMessage(err, 'Couldn’t check this résumé. Choose the file again.'));
     }
-  };
+  }
 
-  return (
-    <div className="min-h-screen bg-gray-50 py-12 px-4">
-      <div className="container mx-auto max-w-2xl">
-        <h1 className="text-4xl font-bold text-primary-900 mb-8 text-center">
-          Upload Your CV
-        </h1>
+  async function submit(event) {
+    event.preventDefault();
+    if (requestInProgress.current || resumeStatus !== 'valid') return;
+    const data = new FormData(event.currentTarget);
+    warmQuestionVoice();
+    requestInProgress.current = true;
+    requestId.current ||= globalThis.crypto?.randomUUID?.();
+    if (requestId.current) data.append('request_id', requestId.current);
+    setBusy(true);
+    setError('');
+    setResumeError('');
+    let rejectedResume = false;
+    try {
+      const result = await interviewService.uploadCV(data);
+      sessionStorage.setItem('sessionId', result.session_id);
+      const current = result.current;
+      void prepareUpcomingQuestion(current?.question ?? result.questions?.[0],
+        current?.role ?? String(data.get('job_role')).trim(), current?.progress ?? 1,
+        current?.is_follow_up ?? false, result.session_id).catch(() => {});
+      navigate('/interview?session=' + encodeURIComponent(result.session_id), { state: { current } });
+    } catch (err) {
+      if (err.response?.data?.code === 'RESUME_REQUIRED') {
+        rejectResume(getApiMessage(err, 'Upload a valid PDF or DOCX résumé.'));
+        rejectedResume = true;
+      } else {
+        setError(getApiMessage(err, 'The résumé could not be uploaded. Please try again.'));
+      }
+    } finally {
+      requestInProgress.current = false;
+      setBusy(false);
+      if (rejectedResume) requestAnimationFrame(() => resumeInput.current?.focus());
+    }
+  }
 
-        <div className="bg-white rounded-lg shadow-md p-8">
-          {error && (
-            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-6">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div>
-              <label
-                htmlFor="cv_file"
-                className="block text-sm font-medium text-gray-700 mb-2"
-              >
-                Upload CV (PDF or DOCX)
-              </label>
-              <input
-                type="file"
-                id="cv_file"
-                name="cv_file"
-                accept=".pdf,.docx"
-                onChange={handleChange}
-                required
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              />
-              <p className="mt-2 text-sm text-gray-500">
-                Allowed file types: PDF, DOCX (max size: 5MB)
-              </p>
-            </div>
-
-            <div>
-              <label
-                htmlFor="company_name"
-                className="block text-sm font-medium text-gray-700 mb-2"
-              >
-                Company Name
-              </label>
-              <input
-                type="text"
-                id="company_name"
-                name="company_name"
-                value={formData.company_name}
-                onChange={handleChange}
-                required
-                maxLength={50}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="job_role"
-                className="block text-sm font-medium text-gray-700 mb-2"
-              >
-                Job Role
-              </label>
-              <input
-                type="text"
-                id="job_role"
-                name="job_role"
-                value={formData.job_role}
-                onChange={handleChange}
-                required
-                maxLength={50}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="job_description"
-                className="block text-sm font-medium text-gray-700 mb-2"
-              >
-                Job Description (Optional)
-              </label>
-              <textarea
-                id="job_description"
-                name="job_description"
-                value={formData.job_description}
-                onChange={handleChange}
-                placeholder="Paste the job description here for better personalization..."
-                rows="4"
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-y"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="interview_level"
-                className="block text-sm font-medium text-gray-700 mb-2"
-              >
-                Interview Level
-              </label>
-              <select
-                id="interview_level"
-                name="interview_level"
-                value={formData.interview_level}
-                onChange={handleChange}
-                required
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              >
-                <option value="Beginner">Beginner</option>
-                <option value="Intermediate">Intermediate</option>
-                <option value="Advanced">Advanced</option>
-              </select>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-primary-600 hover:bg-primary-700 text-white font-semibold py-3 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {loading ? 'Uploading and Processing...' : 'Upload CV'}
-            </button>
-          </form>
-        </div>
-      </div>
+  return <main id="main-content" tabIndex={-1} className="page-shell flow-page brief-page">
+    <div className="page-heading">
+      <div><p className="eyebrow">Interview setup</p><h1>Set the brief</h1><p>Add your target role and résumé to tailor the questions.</p></div>
+      <Link to="/profile" className="button button-quiet">My practice</Link>
     </div>
-  );
-};
-
-export default UploadCV;
+    <form className="surface setup-form" onSubmit={submit} onChange={() => {
+      requestId.current = null;
+      setError('');
+    }}>
+      <fieldset className="form-fields" disabled={busy}>
+        <legend className="sr-only">Interview settings</legend>
+        <div className="fields-grid brief-target">
+          <label>Target role<input name="job_role" required maxLength={255} placeholder="e.g. Software Engineer" /></label>
+          <label>Company<input name="company_name" required maxLength={255} placeholder="e.g. Acme" /></label>
+          <label>Difficulty<select name="interview_level" defaultValue="Beginner">
+          <option>Beginner</option><option>Intermediate</option><option>Advanced</option>
+        </select></label>
+        </div>
+        <div className="brief-materials">
+        <div>
+          <label className="upload-field">Résumé
+            <input ref={resumeInput} name="cv_file" type="file" accept=".pdf,.docx" required
+              aria-invalid={Boolean(resumeError)} aria-describedby={resumeError ? 'resume-help resume-error' : 'resume-help'}
+              onClick={event => {
+                if (resumeStatus === 'invalid') event.currentTarget.value = '';
+              }}
+              onChange={checkResume} />
+          </label>
+          <small id="resume-help" className={resumeError ? 'resume-feedback-invalid' : 'muted'} role="status">
+            {resumeError ? 'Choose another résumé.' : resumeStatus === 'checking' ? 'Checking résumé…'
+              : resumeStatus === 'valid' ? 'Résumé accepted. Its text is used to prepare your questions.'
+              : 'PDF with selectable text or DOCX, up to 10 MB. Accepted résumé text is sent to the AI to prepare questions.'}
+          </small>
+          {resumeError && <small id="resume-error" className="sr-only">{resumeError}</small>}
+        </div>
+        <label>Job description <span className="muted">(optional)</span>
+          <textarea name="job_description" rows={2} placeholder="Paste the relevant responsibilities or requirements." />
+        </label>
+        </div>
+        <fieldset className="mode-selection">
+          <legend>Practice mode</legend>
+          <label><input type="radio" name="mode" value="standard" defaultChecked />
+            <span><strong>Standard Practice</strong><small>A fixed set of tailored questions. Choose this for a predictable rehearsal.</small></span>
+          </label>
+          <label><input type="radio" name="mode" value="mock" />
+            <span><strong>Mock Interview</strong><small>Tailored questions plus a follow-up based on what you say. Choose this for a more conversational rehearsal.</small></span>
+          </label>
+        </fieldset>
+        <p className="muted">Both modes include interviewers, voice controls and an end-of-session review.</p>
+      </fieldset>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <button className="button" disabled={busy || resumeStatus === 'checking' || resumeStatus === 'invalid'}>
+        {busy ? 'Preparing your questions…' : 'Start interview'}
+      </button>
+    </form>
+  </main>;
+}
 

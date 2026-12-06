@@ -58,6 +58,7 @@ class InterviewSession(db.Model):
     cv_id = db.Column(db.Integer, db.ForeignKey('cv.id'), nullable=False)
     questions_json = db.Column(db.Text, nullable=False) # Stored as JSON string
     responses_json = db.Column(db.Text, default='[]')   # Stored as JSON string
+    practice_data = db.Column(db.JSON, nullable=True)
     feedback = db.Column(db.Text, nullable=True)        # AI Feedback
     status = db.Column(db.String(20), default='active') # active, completed
     current_question_index = db.Column(db.Integer, default=0)
@@ -76,7 +77,7 @@ class InterviewSession(db.Model):
     # Helper to get/set responses as list
     @property
     def responses(self):
-        return json.loads(self.responses_json)
+        return json.loads(self.responses_json or '[]')
     
     @responses.setter
     def responses(self, value):

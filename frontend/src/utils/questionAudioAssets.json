@@ -1,0 +1,10 @@
+{
+  "[\"maya\",\"Tell me about a time you made a slow feature faster.\"]": "question-1.wav",
+  "[\"julian\",\"How would you check that the improvement holds as usage grows?\"]": "question-2.wav",
+  "[\"maya\",\"How did you debug a slow API in your support dashboard?\"]": "question-3.wav",
+  "[\"maya\",\"What did you test before releasing the PostgreSQL change?\"]": "question-5.wav",
+  "[\"maya\",\"How did you make the support dashboard keyboard accessible?\"]": "question-6.wav",
+  "[\"omar\",\"How did you explain a technical trade-off to your team?\"]": "question-7.wav",
+  "[\"maya\",\"What would you improve in the next release?\"]": "question-8.wav",
+  "[\"maya\",\"What evidence helped you verify the outcome?\"]": "question-9.wav"
+}

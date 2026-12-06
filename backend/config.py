@@ -1,8 +1,9 @@
 import os
+from datetime import timedelta
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
-load_dotenv(override=True)
+load_dotenv()
 
 class Config:
     SECRET_KEY = os.getenv('SECRET_KEY', 'your_secret_key')
@@ -12,12 +13,18 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', 'postgresql://postgres:password@localhost:5432/InterviewNavigator')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {
-        "pool_pre_ping": True,
-        "pool_recycle": 300,
+        'pool_pre_ping': True,
+        'pool_recycle': 300,
     }
     UPLOAD_FOLDER = os.path.join(os.getcwd(), 'uploads')
     ALLOWED_EXTENSIONS = {'pdf', 'docx'}
-    JWT_ACCESS_TOKEN_EXPIRES = False  # Tokens don't expire (or set to timedelta(hours=24))
+    MAX_CV_SIZE = 10 * 1024 * 1024
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
     OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '').strip()
-    CORS_ORIGINS = os.getenv('CORS_ORIGINS', 'http://localhost:5173,http://localhost:3000').split(',')
+    KOKORO_MODEL_DIR = os.getenv('KOKORO_MODEL_DIR', '').strip()
+    KOKORO_CPU_THREADS = int(os.getenv('KOKORO_CPU_THREADS', '4'))
+    CORS_ORIGINS = [origin.strip().rstrip('/') for origin in os.getenv(
+        'CORS_ORIGINS',
+        'http://localhost:5173,http://localhost:3000,https://interview-nav.vercel.app',
+    ).split(',') if origin.strip()]
 

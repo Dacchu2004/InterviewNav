@@ -1,37 +1,23 @@
+"""Optional connectivity diagnostic. Run directly to make a TLS-verified library request."""
 
-import os
-import openai
-import httpx
-import requests
-from dotenv import load_dotenv
+from openai import APIError, OpenAI
 
-load_dotenv()
-api_key = os.getenv('OPENAI_API_KEY')
-headers = {"Authorization": f"Bearer {api_key}"}
+from config import Config
 
-print("-" * 20)
-print("TEST 1: requests library (verify=False)")
-try:
-    r = requests.get("https://api.openai.com/v1/models", headers=headers, verify=False, timeout=10)
-    print(f"Requests Status: {r.status_code}")
-    if r.status_code == 200:
-        print("Requests SUCCESS!")
-    else:
-        print(f"Requests Failed: {r.text[:100]}")
-except Exception as e:
-    print(f"Requests Exception: {e}")
 
-print("-" * 20)
-print("TEST 2: httpx library (verify=False, http2=False)")
-try:
-    with httpx.Client(verify=False, http2=False) as client:
-        r = client.get("https://api.openai.com/v1/models", headers=headers, timeout=10)
-        print(f"HTTPX Status: {r.status_code}")
-        if r.status_code == 200:
-            print("HTTPX SUCCESS!")
-        else:
-            print(f"HTTPX Failed: {r.text[:100]}")
-except Exception as e:
-    print(f"HTTPX Exception: {e}")
+def main():
+    if not Config.OPENAI_API_KEY:
+        print('OPENAI_API_KEY is missing.')
+        return 1
+    try:
+        with OpenAI(api_key=Config.OPENAI_API_KEY, timeout=15, max_retries=0) as client:
+            client.models.list()
+    except APIError as error:
+        print(f'OpenAI connectivity check failed ({type(error).__name__}).')
+        return 1
+    print('OpenAI connectivity check passed.')
+    return 0
 
-print("-" * 20)
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -1,75 +1,92 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { sampleInterview } from '../sampleInterview';
 import { authService } from '../services/authService';
+import SkillDrill from '../components/SkillDrill';
+import { warmQuestionVoice } from '../utils/useQuestionVoice';
+import './home.css';
 
-const Home = () => {
-  const isAuthenticated = authService.isAuthenticated();
+const practiceSteps = [
+  { title: 'Set your target', description: 'Choose a role and difficulty, then add your résumé.' },
+  { title: 'Answer the questions', description: 'Type or speak. Choose Mock Interview for answer-based follow-ups.' },
+  { title: 'Review and retry', description: 'Pick an answer to improve and compare it with your next attempt.' },
+];
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100">
-      <div className="container mx-auto px-4 py-16">
-        <div className="max-w-4xl mx-auto text-center">
-          <h1 className="text-5xl font-bold text-primary-900 mb-6">
-            Welcome to Virtual Interview Navigator
-          </h1>
-          <p className="text-xl text-gray-700 mb-8">
-            Prepare for your interviews with AI-powered personalized questions and real-time feedback
-          </p>
-          <div className="bg-white rounded-lg shadow-xl p-8 mb-8">
-            <h2 className="text-2xl font-semibold text-primary-800 mb-4">
-              How It Works
-            </h2>
-            <div className="grid md:grid-cols-3 gap-6 text-left">
-              <div className="p-4">
-                <div className="text-3xl font-bold text-primary-600 mb-2">1</div>
-                <h3 className="font-semibold mb-2">Upload Your CV</h3>
-                <p className="text-gray-600">
-                  Upload your resume and specify the company and role you're applying for
-                </p>
-              </div>
-              <div className="p-4">
-                <div className="text-3xl font-bold text-primary-600 mb-2">2</div>
-                <h3 className="font-semibold mb-2">Answer Questions</h3>
-                <p className="text-gray-600">
-                  Practice answering personalized interview questions using voice input
-                </p>
-              </div>
-              <div className="p-4">
-                <div className="text-3xl font-bold text-primary-600 mb-2">3</div>
-                <h3 className="font-semibold mb-2">Get Feedback</h3>
-                <p className="text-gray-600">
-                  Receive AI-powered feedback to improve your interview performance
-                </p>
-              </div>
-            </div>
-          </div>
-          {isAuthenticated ? (
-            <Link
-              to="/upload-cv"
-              className="inline-block bg-primary-600 hover:bg-primary-700 text-white font-semibold py-3 px-8 rounded-lg transition-colors text-lg"
-            >
-              Start Interview Preparation
-            </Link>
-          ) : (
-            <div className="space-x-4">
-              <Link
-                to="/signup"
-                className="inline-block bg-primary-600 hover:bg-primary-700 text-white font-semibold py-3 px-8 rounded-lg transition-colors text-lg"
-              >
-                Get Started
-              </Link>
-              <Link
-                to="/login"
-                className="inline-block bg-white hover:bg-gray-100 text-primary-600 font-semibold py-3 px-8 rounded-lg border-2 border-primary-600 transition-colors text-lg"
-              >
-                Login
-              </Link>
-            </div>
-          )}
+function SampleStudio() {
+  const [selected, setSelected] = useState(0);
+  const [stage, setStage] = useState(0);
+  const labels = ['Question', 'Example answer', 'Coaching'];
+  const example = sampleInterview[selected];
+
+  return <section className="sample-studio" aria-labelledby="sample-title">
+    <header className="studio-bar">
+      <div>
+        <h2 id="sample-title">Sample interview</h2>
+        <p>Software Engineer · {sampleInterview.length} questions</p>
+      </div>
+      <Link className="button studio-launch" to="/demo" onClick={warmQuestionVoice}>Try the sample interview <span aria-hidden="true">→</span></Link>
+    </header>
+    <div className="studio-questions" role="group" aria-label="Choose a sample question">
+      {sampleInterview.map(({ topic }, index) => <button
+        key={topic}
+        type="button"
+        aria-pressed={selected === index}
+        aria-controls="sample-question"
+        onClick={() => { setSelected(index); setStage(0); }}
+      >
+        <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+        {topic}
+      </button>)}
+    </div>
+    <div id="sample-question" className="studio-sheet" key={selected}>
+      <div className="studio-transcript">
+        <div className="studio-preview-progress" aria-label={'Preview step ' + (stage + 1) + ' of ' + labels.length}>
+          {labels.map((label, index) => <button key={label} type="button" aria-pressed={stage === index}
+            onClick={() => setStage(index)}>{label}</button>)}
         </div>
+        <h3>{example.question}</h3>
+        <div key={stage} className="studio-preview-content studio-reveal">
+          {stage === 1 && <blockquote>{example.answer}</blockquote>}
+          {stage === 2 && <p>{example.feedback}</p>}
+        </div>
+        {stage < 2 && <button className="button studio-preview-next" type="button" onClick={() => setStage(stage + 1)}>
+          {stage === 0 ? 'See an example answer' : 'Reveal coaching'} <span aria-hidden="true">→</span>
+        </button>}
+        {stage === 2 && <Link className="button studio-preview-next" to="/demo" onClick={warmQuestionVoice}>Try the interview <span aria-hidden="true">→</span></Link>}
       </div>
     </div>
-  );
-};
+    <p role="status" className="sr-only">Showing sample question {selected + 1} of {sampleInterview.length}.</p>
+  </section>;
+}
 
-export default Home;
-
+export default function Home() {
+  const signedIn = authService.isAuthenticated();
+  return <main id="main-content" className="page-shell studio-home" tabIndex={-1}>
+    <header className="studio-intro">
+      <div>
+        <h1>Practice for your next interview</h1>
+        <p>Try a short sample or use your résumé to get questions for your target role. Review your answers, then practise what you’d say differently.</p>
+      </div>
+      <div className="actions">
+        <Link to={signedIn ? '/profile' : '/demo'} onClick={signedIn ? undefined : warmQuestionVoice} className="button">
+          {signedIn ? 'Go to My Practice' : 'Try a sample interview'} <span aria-hidden="true">→</span>
+        </Link>
+        {!signedIn && <Link to="/signup" className="button button-quiet">Create an account</Link>}
+      </div>
+    </header>
+    <div className="overview-demo">
+      <SkillDrill />
+      <p className="studio-demo-note">No account or résumé required.</p>
+    </div>
+    <div className="studio-guide"><SampleStudio /></div>
+    <section className="studio-guide" aria-labelledby="practice-flow-title">
+      <h2 id="practice-flow-title">How practice works</h2>
+      <ol>
+        {practiceSteps.map(({ title, description }, index) => <li key={title}>
+          <span aria-hidden="true">{index + 1}</span>
+          <div><h3>{title}</h3><p>{description}</p></div>
+        </li>)}
+      </ol>
+    </section>
+  </main>;
+}

@@ -1,254 +1,130 @@
-import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import InterviewRoom from '../components/InterviewRoom';
+import { getApiMessage } from '../services/api';
 import { interviewService } from '../services/interviewService';
-import { SpeechRecognitionHelper, speakText } from '../utils/speechRecognition';
+import { readInterviewDraft, saveInterviewDraft } from '../utils/interviewDraft';
 
-import { toast } from 'react-hot-toast';
-
-const Interview = () => {
+export default function Interview() {
+  const [params] = useSearchParams();
+  const sessionId = params.get('session') || sessionStorage.getItem('sessionId');
+  const { state } = useLocation();
+  const navigationType = useNavigationType();
   const navigate = useNavigate();
-  const [sessionId, setSessionId] = useState(null);
-  const [question, setQuestion] = useState('');
-  const [progress, setProgress] = useState(0);
-  const [total, setTotal] = useState(0);
-  const [answer, setAnswer] = useState('');
-  const [interimAnswer, setInterimAnswer] = useState('');
-  const [loading, setLoading] = useState(false);
+  const launchQuestion = navigationType === 'PUSH' && state?.current?.session_id === sessionId &&
+    state.current.completed === false ? state.current : null;
+  const [current, setCurrent] = useState(launchQuestion);
+  const [draft, setDraft] = useState(() => launchQuestion ? {
+    sessionId, questionIndex: launchQuestion.question_index,
+    answer: readInterviewDraft(sessionId, launchQuestion.question_index),
+  } : null);
+  const [draftKept, setDraftKept] = useState(false);
+  const answer = draft?.sessionId === sessionId && draft?.questionIndex === current?.question_index ? draft.answer : '';
   const [error, setError] = useState('');
-  const [isListening, setIsListening] = useState(false);
-  const [completed, setCompleted] = useState(false);
-  const recognitionRef = useRef(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [loading, setLoading] = useState(!launchQuestion);
+  const [changed, setChanged] = useState(false);
+  const activeSubmission = useRef(null);
 
-  useEffect(() => {
-    // Initialize session from sessionStorage
-    const storedSessionId = sessionStorage.getItem('sessionId');
-    if (!storedSessionId) {
-      navigate('/upload-cv');
-      return;
-    }
+  const openReport = useCallback(result => {
+    navigate('/report?session=' + encodeURIComponent(sessionId), {
+      replace: true, state: { completedTotal: result.total },
+    });
+  }, [navigate, sessionId]);
 
-    setSessionId(storedSessionId);
-    loadCurrentQuestion(storedSessionId);
-
-    // Initialize speech recognition
-    try {
-      if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
-         toast.error("Your browser does not support Speech Recognition. Please use Chrome or Edge.", {
-             duration: 5000,
-             icon: '⚠️'
-         });
-         setError('Speech recognition is not supported in this browser. Please use Google Chrome or Microsoft Edge.');
-      }
-
-      recognitionRef.current = new SpeechRecognitionHelper();
-      recognitionRef.current.setOnResult((newFinal, newInterim) => {
-        if (newFinal) {
-            setAnswer(prev => {
-                const prefix = prev && !prev.endsWith(' ') ? ' ' : '';
-                return prev + prefix + newFinal;
-            });
-        }
-        setInterimAnswer(newInterim);
-      });
-      recognitionRef.current.setOnError((error) => {
-        console.error('Speech recognition error:', error);
-        setIsListening(false);
-      });
-    } catch (err) {
-      console.error('Speech recognition initialization failed:', err);
-    }
-
-    return () => {
-      if (recognitionRef.current) {
-        recognitionRef.current.stop();
-      }
-    };
-  }, [navigate]);
-
-  const loadCurrentQuestion = async (sid) => {
-    try {
-      const response = await interviewService.getCurrentQuestion(sid);
-      
-      if (response.completed) {
-        setCompleted(true);
-        return;
-      }
-
-      setQuestion(response.question);
-      setProgress(response.progress);
-      setTotal(response.total);
-
-      // Speak the question automatically
-      speakText(response.question);
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load question');
-    }
-  };
-
-  const handleStartSpeaking = () => {
-    if (isListening) return; // Prevent double start
-
-    if (recognitionRef.current) {
-      try {
-        setInterimAnswer('');
-        recognitionRef.current.start();
-        setIsListening(true);
-      } catch (err) {
-        console.error("Speech start error:", err);
-        // If already started, we just ignore the error and setting state to true
-        setIsListening(true);
-      }
-    } else {
-      setError('Speech recognition is not supported in your browser');
-    }
-  };
-
-  const handleStop = () => {
-    if (recognitionRef.current) {
-      recognitionRef.current.stop();
-      setIsListening(false);
-    }
-  };
-
-  const handleSubmit = async () => {
-    if (!answer.trim()) {
-      setError('Please provide an answer before submitting');
-      return;
-    }
-
+  const loadQuestion = useCallback(async (signal) => {
     if (!sessionId) {
-      setError('Session not found');
+      navigate('/upload-cv', { replace: true });
       return;
     }
-
     setLoading(true);
     setError('');
-
     try {
-      const response = await interviewService.submitAnswer(sessionId, answer);
-
-      if (response.completed) {
-        // Navigate to report generation
-        navigate('/report');
-      } else {
-        // Load next question
-        setQuestion(response.next_question);
-        setProgress(response.progress);
-        setTotal(response.total);
-        setAnswer('');
-        setInterimAnswer('');
-        // Speak next question
-        speakText(response.next_question);
+      const result = await interviewService.getCurrentQuestion(sessionId, signal);
+      if (signal?.aborted) return;
+      if (result.completed) {
+        saveInterviewDraft(sessionId, result.question_index, '');
+        openReport(result);
+      }
+      else {
+        setCurrent(result);
+        setDraft({ sessionId, questionIndex: result.question_index,
+          answer: readInterviewDraft(sessionId, result.question_index) });
+        setChanged(false);
       }
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to submit answer');
+      if (!signal?.aborted) setError(getApiMessage(err, 'The question could not be loaded.'));
     } finally {
-      setLoading(false);
-      handleStop();
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [navigate, openReport, sessionId]);
 
-  if (completed) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold text-primary-900 mb-4">
-            Interview Completed!
-          </h2>
-          <button
-            onClick={() => navigate('/report')}
-            className="bg-primary-600 hover:bg-primary-700 text-white font-semibold py-3 px-6 rounded-lg transition-colors"
-          >
-            View Report
-          </button>
-        </div>
-      </div>
-    );
+  useEffect(() => {
+    const controller = new AbortController();
+    if (!launchQuestion) loadQuestion(controller.signal);
+    else {
+      setCurrent(launchQuestion);
+      setDraft({ sessionId, questionIndex: launchQuestion.question_index,
+        answer: readInterviewDraft(sessionId, launchQuestion.question_index) });
+      setLoading(false);
+      setChanged(false);
+      setError('');
+    }
+    return () => {
+      controller.abort();
+      activeSubmission.current?.abort();
+      activeSubmission.current = null;
+    };
+  }, [launchQuestion, loadQuestion, sessionId]);
+
+  useEffect(() => {
+    if (!draft || draft.sessionId !== sessionId) return;
+    setDraftKept(saveInterviewDraft(draft.sessionId, draft.questionIndex, draft.answer));
+  }, [draft, sessionId]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (activeSubmission.current || changed || !answer.trim()) return;
+    const controller = new AbortController();
+    activeSubmission.current = controller;
+    setSubmitting(true);
+    setError('');
+    try {
+      const result = await interviewService.submitAnswer(sessionId, answer, current.question_index, controller.signal);
+      if (controller.signal.aborted) return;
+      saveInterviewDraft(sessionId, current.question_index, '');
+      setDraft({ sessionId, questionIndex: result.question_index, answer: '' });
+      if (result.completed) openReport(result);
+      else setCurrent({ ...result, question: result.question || result.next_question });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(getApiMessage(err, 'Your answer could not be submitted. Please try again.'));
+      setChanged(err.response?.data?.code === 'QUESTION_CHANGED');
+    } finally {
+      if (activeSubmission.current === controller) {
+        activeSubmission.current = null;
+        setSubmitting(false);
+      }
+    }
   }
 
-  return (
-    <div className="min-h-screen bg-gray-50 py-12 px-4">
-      <div className="container mx-auto max-w-4xl">
-        <div className="mb-6">
-          <p className="text-lg text-gray-600">
-            Question {progress} of {total}
-          </p>
-          <div className="w-full bg-gray-200 rounded-full h-2.5 mt-2">
-            <div
-              className="bg-primary-600 h-2.5 rounded-full transition-all duration-300"
-              style={{ width: `${(progress / total) * 100}%` }}
-            ></div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg shadow-md p-8 mb-6">
-          <h2 id="question-text" className="text-2xl font-semibold text-primary-900 mb-6">
-            {question}
-          </h2>
-
-          <div className="mb-6">
-            <h3 className="text-lg font-medium text-gray-700 mb-2">Your Answer:</h3>
-            <div className="relative">
-              <textarea
-                value={answer}
-                onChange={(e) => setAnswer(e.target.value)}
-                placeholder="Type your answer here or use the microphone..."
-                rows="6"
-                className="w-full p-4 border border-gray-300 rounded-lg bg-gray-50 focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-y"
-              />
-              {interimAnswer && (
-                <div className="absolute bottom-4 left-4 right-4 bg-white/90 p-2 rounded shadow-sm border border-gray-200 text-gray-600 italic text-sm pointer-events-none">
-                  Listening: {interimAnswer}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {error && (
-            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-              {error}
-            </div>
-          )}
-
-          <div className="flex space-x-4">
-            <button
-              type="button"
-              onClick={handleStartSpeaking}
-              disabled={isListening || loading}
-              className={`flex-1 py-3 px-6 rounded-lg font-semibold transition-colors ${
-                isListening
-                  ? 'bg-yellow-500 hover:bg-yellow-600 text-white'
-                  : 'bg-primary-600 hover:bg-primary-700 text-white'
-              } disabled:opacity-50 disabled:cursor-not-allowed`}
-            >
-              {isListening ? '🎤 Listening...' : '🎤 Start Speaking'}
-            </button>
-            <button
-              type="button"
-              onClick={handleStop}
-              disabled={!isListening}
-              className="flex-1 bg-gray-600 hover:bg-gray-700 text-white font-semibold py-3 px-6 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Stop
-            </button>
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={loading || !answer.trim()}
-              className="flex-1 bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-6 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {loading ? 'Submitting...' : 'Submit Answer'}
-            </button>
-          </div>
-
-          <p className="mt-4 text-sm text-gray-500 text-center">
-            Click "Start Speaking" to answer. Click "Submit Answer" when you're done.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export default Interview;
+  if (loading || !current) {
+    return <main id="main-content" tabIndex={-1} className="page-shell flow-page narrow-page">
+      <h1>Interview room</h1>
+      {loading ? <p role="status">Loading your question…</p> : <>
+        <p className="form-error" role="alert">{error}</p>
+        <div className="actions"><button className="button" onClick={() => loadQuestion()}>Try again</button>
+          <Link to="/profile" className="button button-quiet">My practice</Link></div>
+      </>}
+    </main>;
+  }
+  return <InterviewRoom question={current.question} progress={current.progress} total={current.total}
+    sessionId={sessionId}
+    nextQuestion={current.next_audio_question}
+    mode={current.mode} role={current.role} followUp={current.is_follow_up} status={submitting ? 'thinking' : 'ready'}
+    answer={answer} draftKept={draftKept} setAnswer={value => setDraft(previous => ({
+      sessionId, questionIndex: current.question_index,
+      answer: typeof value === 'function' ? value(previous?.answer ?? '') : value,
+    }))} onSubmit={submit} error={error} onReload={changed ? () => loadQuestion() : undefined} />;
+}
 

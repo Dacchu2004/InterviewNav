@@ -1,0 +1,50 @@
+.interviewer-portrait {
+  position: relative;
+  inline-size: clamp(7rem, 15vw, 10.25rem);
+  aspect-ratio: 1;
+  border-radius: .65rem;
+  overflow: hidden;
+  flex: none;
+  background: var(--portrait-backdrop);
+}
+
+.interviewer-current, .interviewer-outgoing { position: absolute; inset: 0; }
+.interviewer-current { background: var(--portrait-backdrop); }
+.interviewer-outgoing { background-size: 200% 200%; background-position: 100% 0; background-repeat: no-repeat; }
+.interviewer-portrait[data-handoff="true"] .interviewer-current { animation: interviewer-handoff .26s ease-out both; }
+.interviewer-frame {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background-image: var(--portrait-atlas);
+  background-size: 200% 200%;
+  background-repeat: no-repeat;
+  transform-origin: center bottom;
+  transition: opacity .25s ease-in-out;
+}
+.interviewer-frame[data-active="true"] { opacity: 1; }
+.interviewer-frame[data-frame="ask"] { background-position: 0 0; }
+.interviewer-frame[data-frame="listen"] { background-position: 100% 0; }
+.interviewer-frame[data-frame="focus"] { background-position: 0 100%; }
+.interviewer-frame[data-frame="smile"] { background-position: 100% 100%; }
+.interviewer-frame[data-frame="focus"][data-active="true"] { animation: interviewer-focus .38s ease-out both; }
+.interviewer-frame[data-frame="smile"][data-active="true"] { animation: interviewer-nod .44s ease-in-out; }
+.interviewer-portrait[data-speaking="true"] .interviewer-frame[data-active="true"] {
+  animation: interviewer-speak .7s ease-in-out both;
+}
+
+@keyframes interviewer-handoff { from { opacity: 0; } }
+@keyframes interviewer-focus { from { transform: scale(.985); } to { transform: scale(1.025); } }
+@keyframes interviewer-nod { 42% { transform: translateY(.13rem) rotate(-1deg); } }
+@keyframes interviewer-speak { 48% { transform: translateY(-.07rem) scale(1.015); } }
+
+@media (max-width: 640px) {
+  .interviewer-portrait { inline-size: 4.75rem; border-radius: .5rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interviewer-portrait,
+  .interviewer-portrait[data-handoff="true"] .interviewer-current,
+  .interviewer-portrait[data-speaking] .interviewer-frame[data-active="true"] { animation: none; }
+  .interviewer-portrait .interviewer-frame { transition: none; }
+}

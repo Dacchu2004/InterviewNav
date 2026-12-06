@@ -1,62 +1,35 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { authService } from '../services/authService';
 
-const Navbar = () => {
+export default function Navbar() {
   const navigate = useNavigate();
-  const isAuthenticated = authService.isAuthenticated();
-  const user = authService.getCurrentUser();
-
-  const handleLogout = () => {
-    authService.logout();
-    navigate('/login');
-  };
+  const signedIn = authService.isAuthenticated();
 
   return (
-    <nav className="bg-primary-600 text-white shadow-lg">
-      <div className="container mx-auto px-4 py-4">
-        <div className="flex justify-between items-center">
-          <Link to="/" className="text-2xl font-bold">
-            Virtual Interview Navigator
-          </Link>
-          <div className="flex items-center space-x-4">
-            {isAuthenticated ? (
-              <>
-                <Link
-                  to="/profile"
-                  className="hover:text-primary-200 transition-colors"
-                >
-                  Profile
-                </Link>
-                <span className="text-primary-200">Welcome, {user?.username}</span>
-                <button
-                  onClick={handleLogout}
-                  className="bg-primary-700 hover:bg-primary-800 px-4 py-2 rounded transition-colors"
-                >
-                  Logout
-                </button>
-              </>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="hover:text-primary-200 transition-colors"
-                >
-                  Login
-                </Link>
-                <Link
-                  to="/signup"
-                  className="bg-primary-700 hover:bg-primary-800 px-4 py-2 rounded transition-colors"
-                >
-                  Sign Up
-                </Link>
-              </>
-            )}
-          </div>
+    <header className="site-header">
+      <nav className="site-nav" aria-label="Main navigation">
+        <Link to="/" className="brand">
+          <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+          <span>Interview<span className="brand-secondary"> Navigator</span></span>
+        </Link>
+        <div className="nav-actions">
+          {signedIn ? (
+            <>
+              <Link to="/profile">My practice</Link>
+              <button className="button button-quiet" onClick={() => {
+                authService.logout();
+                navigate('/');
+              }}>Log out</button>
+            </>
+          ) : (
+            <>
+              <Link to="/login">Log in</Link>
+              <Link className="button button-small" to="/signup">Sign up</Link>
+            </>
+          )}
         </div>
-      </div>
-    </nav>
+      </nav>
+    </header>
   );
-};
-
-export default Navbar;
+}
 

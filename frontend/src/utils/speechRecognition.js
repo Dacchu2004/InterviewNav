@@ -5,6 +5,7 @@ export class SpeechRecognitionHelper {
     this.isListening = false;
     this.onResult = null;
     this.onError = null;
+    this.onEnd = null;
 
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -39,16 +40,24 @@ export class SpeechRecognitionHelper {
 
       this.recognition.onend = () => {
         this.isListening = false;
+        this.onEnd?.();
       };
     }
   }
 
-  start() {
+  async start() {
     if (!this.recognition) {
       throw new Error('Speech recognition is not supported in this browser');
     }
 
     if (!this.isListening) {
+      const provider = this.recognition.constructor;
+      if (typeof provider.available === 'function' && 'processLocally' in this.recognition) {
+        const options = { langs: [this.recognition.lang], processLocally: true };
+        const available = await provider.available(options).catch(() => 'unavailable');
+        if (!this.recognition) return;
+        this.recognition.processLocally = available === 'available';
+      }
       this.recognition.start();
       this.isListening = true;
     }
@@ -57,7 +66,6 @@ export class SpeechRecognitionHelper {
   stop() {
     if (this.recognition && this.isListening) {
       this.recognition.stop();
-      this.isListening = false;
     }
   }
 
@@ -69,20 +77,33 @@ export class SpeechRecognitionHelper {
     this.onError = callback;
   }
 
+  setOnEnd(callback) {
+    this.onEnd = callback;
+  }
+
+  dispose() {
+    if (!this.recognition) return;
+    this.recognition.onresult = null;
+    this.recognition.onerror = null;
+    this.recognition.onend = null;
+    if (this.isListening) this.recognition.abort();
+    this.isListening = false;
+    this.recognition = null;
+  }
+
   isSupported() {
     return 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
   }
 }
 
-// Text-to-Speech helper
-export const speakText = (text) => {
-  if ('speechSynthesis' in window) {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    utterance.rate = 1;
-    utterance.pitch = 1;
-    utterance.volume = 1;
-    window.speechSynthesis.speak(utterance);
+export function dictationMessage(code) {
+  switch (code) {
+    case 'not-allowed': return 'Allow microphone access for this page, then try again.';
+    case 'audio-capture': return 'The browser couldn’t capture audio. Check the selected microphone.';
+    case 'no-speech': return 'No speech was detected. Try again when you’re ready to speak.';
+    case 'network': return 'Dictation service unavailable. Type your answer or use your keyboard’s dictation.';
+    case 'service-not-allowed': return 'This browser blocked speech recognition. Try your keyboard’s dictation.';
+    default: return 'Dictation couldn’t start. You can type or use your device’s dictation.';
   }
-};
+}
 
