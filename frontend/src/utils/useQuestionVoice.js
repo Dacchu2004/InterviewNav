@@ -24,9 +24,10 @@ function localAudioRequest(fields) {
 
 function questionClip(question, interviewer, sessionId, questionIndex) {
   const useServer = serverAudio && Boolean(sessionId);
-  const key = JSON.stringify([useServer ? sessionId : null, interviewer, question]);
+  const assetKey = JSON.stringify([interviewer, question]);
+  const key = useServer ? JSON.stringify([sessionId, interviewer, question]) : assetKey;
   if (clips.has(key)) return clips.get(key);
-  const asset = audioAssets[key];
+  const asset = useServer ? undefined : audioAssets[assetKey];
   const decode = async response => {
     if (!response.ok) throw new Error('Question audio unavailable');
     return context.decodeAudioData(await response.arrayBuffer());
@@ -73,7 +74,7 @@ export function warmQuestionVoice() {
   if (!window.AudioContext) return;
   try {
     context ??= new AudioContext();
-    void context.resume().catch(() => {});
+    return context.resume().catch(() => {});
   } catch { /* Playback remains available through Read aloud. */ }
 }
 
@@ -99,7 +100,7 @@ export default function useQuestionVoice(question, interviewer, sessionId, quest
     setMessage('');
   }, []);
 
-  const play = useCallback(async () => {
+  const play = useCallback(async (resumeAudio) => {
     if (!window.AudioContext || !question) return;
     stop();
     const current = attempt.current;
@@ -111,6 +112,7 @@ export default function useQuestionVoice(question, interviewer, sessionId, quest
       context ??= new AudioContext();
       const audioContext = context;
       const buffer = await questionClip(question, interviewer, sessionId, questionIndex);
+      await resumeAudio;
       if (current !== attempt.current) return;
       clearTimeout(slowTimer.current);
       if (audioContext.state !== 'running') {
@@ -150,10 +152,7 @@ export default function useQuestionVoice(question, interviewer, sessionId, quest
 
   function toggle() {
     if (speaking) continueInText();
-    else {
-      warmQuestionVoice();
-      void play();
-    }
+    else void play(warmQuestionVoice());
   }
 
   function continueInText() {
