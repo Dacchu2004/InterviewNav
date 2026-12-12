@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import {
   BrowserRouter as Router,
   Routes,
@@ -20,7 +20,7 @@ import Interview from "./pages/Interview";
 import Report from "./pages/Report";
 import { authService } from "./services/authService";
 import { Toaster } from 'react-hot-toast';
-import { walkthroughFixture } from './services/api';
+import { wakeInterviewApi, walkthroughFixture } from './services/api';
 
 function SiteLayout() {
   const { pathname } = useLocation();
@@ -45,9 +45,20 @@ function GuestOnly({ children }) {
   return authService.isAuthenticated() ? <Navigate to="/profile" replace /> : children;
 }
 
+function WakeInterviewApi() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (['/login', '/signup', '/upload-cv'].includes(pathname.replace(/\/+$/, '').toLowerCase())) {
+      wakeInterviewApi();
+    }
+  }, [pathname]);
+  return null;
+}
+
 function App() {
   return (
     <Router>
+      <WakeInterviewApi />
       <Toaster position="top-right" />
       <Routes>
         <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />

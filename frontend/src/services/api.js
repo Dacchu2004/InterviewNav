@@ -8,6 +8,28 @@ export const walkthroughFixture = import.meta.env.VITE_INTERVIEW_FIXTURE === '1'
 export const practiceScoreLabel = walkthroughFixture ? 'Mock practice score' : 'AI practice score';
 const api = axios.create({ baseURL: API_URL, timeout: 120000 });
 
+const API_WAKE_INTERVAL_MS = 10 * 60 * 1000;
+let wakeRequest;
+let lastSuccessfulWake = -Infinity;
+
+export function wakeInterviewApi() {
+  if (wakeRequest || performance.now() - lastSuccessfulWake < API_WAKE_INTERVAL_MS) return;
+
+  wakeRequest = fetch(`${API_URL.replace(/\/+$/, '')}/api/health`, {
+    cache: 'no-store',
+    credentials: 'omit',
+    signal: AbortSignal.timeout(75000),
+  }).then(response => {
+    if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+      lastSuccessfulWake = performance.now();
+    }
+  }).catch(() => {
+    // The user's next action still uses the normal API request and error handling.
+  }).finally(() => {
+    wakeRequest = undefined;
+  });
+}
+
 export function getApiMessage(error, fallback) {
   if (error.code === 'ECONNABORTED') {
     return 'This is taking longer than expected. Please try again.';
