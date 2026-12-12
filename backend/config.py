@@ -5,12 +5,23 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 
+
+def database_url(url):
+    # SQLAlchemy 2.1 defaults to psycopg 3, while this app installs psycopg2.
+    scheme, separator, connection = url.partition('://')
+    if separator and scheme in ('postgresql', 'postgres'):
+        return f'postgresql+psycopg2://{connection}'
+    return url
+
+
 class Config:
     SECRET_KEY = os.getenv('SECRET_KEY', 'your_secret_key')
     JWT_SECRET_KEY = os.getenv('JWT_SECRET', 'your_jwt_secret_key')
     # Note: Remove ?schema=public from DATABASE_URL - it's not a valid PostgreSQL connection parameter
     # PostgreSQL defaults to 'public' schema automatically
-    SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', 'postgresql://postgres:password@localhost:5432/InterviewNavigator')
+    SQLALCHEMY_DATABASE_URI = database_url(
+        os.getenv('DATABASE_URL', 'postgresql://postgres:password@localhost:5432/InterviewNavigator')
+    )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {
         'pool_pre_ping': True,

@@ -87,6 +87,20 @@ TECH_RESUME = [
 
 
 class InterviewFlowTest(unittest.TestCase):
+    def test_postgresql_url_selects_installed_driver(self):
+        from config import database_url
+
+        connection = 'candidate:fixture@localhost/interview?sslmode=require'
+        for scheme in ('postgresql', 'postgres'):
+            with self.subTest(scheme=scheme):
+                self.assertEqual(
+                    database_url(f'{scheme}://{connection}'),
+                    f'postgresql+psycopg2://{connection}',
+                )
+        self.assertEqual(database_url('sqlite://'), 'sqlite://')
+        explicit = f'postgresql+psycopg://{connection}'
+        self.assertEqual(database_url(explicit), explicit)
+
     def test_placeholder_answers_cannot_receive_credit(self):
         with patch.object(client.chat.completions, 'create') as provider:
             report = generate_personalized_feedback([f'test {i + 1}' for i in range(6)], QUESTIONS)
