@@ -246,6 +246,11 @@ def get_owned_session(session_id, lock=False):
     return session, None
 
 
+def may_add_follow_up(details, index):
+    return (details.get("mode") == "mock" and index in (0, 3)
+            and index not in details.get("follow_ups", []))
+
+
 def current_question_data(session):
     questions = session.questions
     index = session.current_question_index or 0
@@ -258,7 +263,7 @@ def current_question_data(session):
     }
     if not data['completed']:
         data['question'] = questions[index]
-        if data['mode'] == 'standard' and index + 1 < len(questions):
+        if index + 1 < len(questions) and not may_add_follow_up(details, index):
             data['next_audio_question'] = questions[index + 1]
     return data
 
@@ -557,8 +562,8 @@ def interview_question_audio(session_id):
             or not isinstance(voice, str) or voice not in VOICE_IDS):
         return jsonify({"error": "Choose an interview question and voice."}), 400
     current = session.current_question_index or 0
-    standard = (session.practice_data or {}).get("mode", "standard") == "standard"
-    if index < 0 or index >= len(session.questions) or (index != current and not (standard and index == current + 1)):
+    next_question_is_fixed = not may_add_follow_up(session.practice_data or {}, current)
+    if index < 0 or index >= len(session.questions) or (index != current and not (next_question_is_fixed and index == current + 1)):
         return jsonify({"error": "Audio is unavailable for this question."}), 404
     # A previous frontend build may still request a second clip.
     if part == 1:
@@ -604,7 +609,7 @@ def submit_answer():
     responses.append(answer)
     details = dict(session.practice_data or {})
     follow_ups = details.get("follow_ups", [])
-    if details.get("mode") == "mock" and index in (0, 3) and index not in follow_ups and index + 1 < len(questions):
+    if index + 1 < len(questions) and may_add_follow_up(details, index):
         follow_up = generate_follow_up(questions[index], answer, questions[index + 1:])
         if follow_up and follow_up.casefold() not in {question.casefold() for question in questions}:
             questions.insert(index + 1, follow_up)

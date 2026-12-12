@@ -237,13 +237,21 @@ class InterviewFlowTest(unittest.TestCase):
         with patch.object(client.chat.completions, 'create', side_effect=[initial, extra]) as provider:
             created = self.upload(mode='mock')
             self.assertEqual(created.status_code, 200)
+            self.assertNotIn('next_audio_question', created.json['current'])
             session_id = created.json['session_id']
+            audio_url = f'/api/interview/{session_id}/audio'
+            self.assertEqual(self.post(audio_url, question_index=1, voice='af_heart').status_code, 404)
             result = self.post('/api/interview/answer', session_id=session_id,
                                question_index=0, answer='I improved the performance.')
             self.assertEqual(result.json['question'], extra.choices[0].message.content)
             self.assertTrue(result.json['is_follow_up'])
             self.assertEqual(result.json['role'], ROLE['job_role'])
             self.assertEqual(result.json['total'], 7)
+            self.assertEqual(result.json['next_audio_question'], QUESTIONS[1])
+            with patch('app.question_audio') as audio:
+                audio.wav.return_value = b'RIFF'
+                self.assertEqual(self.post(audio_url, question_index=2, voice='af_heart').status_code, 200)
+                audio.wav.assert_called_once_with(QUESTIONS[1], 'af_heart')
             next_question = self.post('/api/interview/answer', session_id=session_id,
                                       question_index=1, answer='I collected p95 latency.')
             self.assertEqual(next_question.json['question'], QUESTIONS[1])

@@ -13,7 +13,9 @@ const avatarVoices = {
 
 let context;
 const clips = new Map();
-const serverAudio = import.meta.env.PROD || import.meta.env.VITE_SERVER_QUESTION_AUDIO === '1';
+const serverAudio = import.meta.env.VITE_SERVER_QUESTION_AUDIO === '1';
+const localNativeVoice = import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+let preparedVoice;
 
 function localAudioRequest(fields) {
   return fetch(import.meta.env.BASE_URL + '__local-question-audio', {
@@ -25,9 +27,9 @@ function localAudioRequest(fields) {
 function questionClip(question, interviewer, sessionId, questionIndex) {
   const useServer = serverAudio && Boolean(sessionId);
   const assetKey = JSON.stringify([interviewer, question]);
-  const key = useServer ? JSON.stringify([sessionId, interviewer, question]) : assetKey;
+  const key = sessionId ? JSON.stringify([sessionId, interviewer, questionIndex, question]) : assetKey;
   if (clips.has(key)) return clips.get(key);
-  const asset = useServer ? undefined : audioAssets[assetKey];
+  const asset = sessionId ? undefined : audioAssets[assetKey];
   const decode = async response => {
     if (!response.ok) throw new Error('Question audio unavailable');
     return context.decodeAudioData(await response.arrayBuffer());
@@ -38,7 +40,7 @@ function questionClip(question, interviewer, sessionId, questionIndex) {
     if (useServer) {
       return context.decodeAudioData(await interviewService.getQuestionAudio(sessionId, questionIndex, voice));
     }
-    if (import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
+    if (localNativeVoice) {
       return decode(await localAudioRequest({ text: question, voice }));
     }
     const { audio, rate } = await localSpeech('speak', { text: question, voice });
@@ -63,11 +65,15 @@ export function prepareUpcomingQuestion(question, role, step, followUp = false, 
   return questionClip(question, interviewer, sessionId, step - 1);
 }
 
-export async function prepareQuestionVoice() {
-  if (!window.AudioContext || serverAudio) return;
-  if (import.meta.env.DEV && ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
-    await localAudioRequest({});
-  } else await localSpeech('prepareVoice');
+export function prepareQuestionVoice() {
+  if (!window.AudioContext || serverAudio) return Promise.resolve();
+  if (localNativeVoice) return localAudioRequest({});
+
+  preparedVoice ??= localSpeech('prepareVoice').catch(error => {
+    preparedVoice = undefined;
+    throw error;
+  });
+  return preparedVoice;
 }
 
 export function warmQuestionVoice() {

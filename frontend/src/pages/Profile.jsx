@@ -5,6 +5,7 @@ import SkillDrill from '../components/SkillDrill';
 import { readPractice, recentDrillCount, savePractice, drills } from '../practice';
 import { getApiMessage, practiceScoreLabel } from '../services/api';
 import { interviewService } from '../services/interviewService';
+import { prepareQuestionVoice } from '../utils/useQuestionVoice';
 import { readInterviewDraft } from '../utils/interviewDraft';
 
 function percentage(report) {
@@ -26,6 +27,10 @@ function getProgress(reports) {
   const previousBest = previous.length ? Math.max(...previous.map(percentage)) : null;
   return { score, best: previousBest === null ? score : Math.max(score, previousBest),
     improvement: previousBest !== null && score > previousBest ? Number((score - previousBest).toFixed(1)) : 0 };
+}
+
+function prepareNewInterviewVoice() {
+  void prepareQuestionVoice().catch(() => {});
 }
 
 export default function Profile() {
@@ -91,7 +96,7 @@ export default function Profile() {
       <div><h1>My practice</h1>{user?.username && <p>{user.username}</p>}</div>
       <div className="actions">
         <Link to="/demo" className="button button-quiet">Try the sample interview</Link>
-        {nextStep.path !== '/upload-cv' && <Link to="/upload-cv" className="button">New interview <span aria-hidden="true">→</span></Link>}
+        {nextStep.path !== '/upload-cv' && <Link to="/upload-cv" onPointerEnter={prepareNewInterviewVoice} onFocus={prepareNewInterviewVoice} className="button">New interview <span aria-hidden="true">→</span></Link>}
       </div>
     </div>
     {dashboard && <section className="practice-next" aria-labelledby="next-practice">
@@ -99,7 +104,9 @@ export default function Profile() {
         <h2 id="next-practice">{nextStep.title}</h2>
         <p>{nextStep.detail}</p>
       </div>
-      <Link className="button" to={nextStep.path}>
+      <Link className="button" to={nextStep.path}
+        onPointerEnter={nextStep.path === '/upload-cv' ? prepareNewInterviewVoice : undefined}
+        onFocus={nextStep.path === '/upload-cv' ? prepareNewInterviewVoice : undefined}>
         {nextStep.action} <span aria-hidden="true">→</span>
       </Link>
     </section>}
